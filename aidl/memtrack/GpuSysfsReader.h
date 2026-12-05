@@ -9,7 +9,8 @@ uint64_t getDmaBufGpuMem(pid_t pid = 0);
 uint64_t getGpuMemTotal(pid_t pid = 0);
 uint64_t getPrivateGpuMem(pid_t pid = 0);
 
-constexpr char kSysfsDevicePath[] = "/sys/class/misc/mali0/device";
+// Panfrost GPU platform device (Mali kbase used /sys/class/misc/mali0/device).
+constexpr char kSysfsDevicePath[] = "/sys/devices/platform/18500000.gpu";
 constexpr char kProcessDir[] = "kprcs";
 constexpr char kMappedDmaBufsDir[] = "dma_bufs";
 constexpr char kTotalGpuMemNode[] = "total_gpu_mem";

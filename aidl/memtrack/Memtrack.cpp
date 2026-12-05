@@ -68,6 +68,8 @@ ndk::ScopedAStatus Memtrack::getGpuDeviceInfo(std::vector<DeviceInfo>* _aidl_ret
     std::string devName = "default-gpu";
     if (filesystem::exists(devPath) && filesystem::is_symlink(devPath)) {
         devName = filesystem::read_symlink(devPath).filename().string();
+    } else if (filesystem::exists(devPath)) {
+        devName = devPath.filename().string();
     }
 
     DeviceInfo dev_info = {.id = 0, .name = devName};
