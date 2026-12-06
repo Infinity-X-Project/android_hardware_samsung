@@ -6,3 +6,9 @@ service vendor.camera.provider /vendor/bin/hw/android.hardware.camera.provider-s
     ioprio rt 4
     capabilities SYS_NICE
     task_profiles CameraServiceCapacity MaxPerformance
+    # ToF depth camera: its OpenCL runs on Mesa Rusticl (Panfrost). This
+    # Rusticl build enables no driver by default, and its Khronos ICD loader
+    # finds the provider through this private directory. Harmless on boards
+    # without the ToF blob, where nothing loads OpenCL.
+    setenv RUSTICL_ENABLE panfrost
+    setenv OCL_ICD_VENDORS /vendor/etc/panfrost-rusticl/icd
