@@ -9,7 +9,8 @@ uint64_t getDmaBufGpuMem(pid_t pid = 0);
 uint64_t getGpuMemTotal(pid_t pid = 0);
 uint64_t getPrivateGpuMem(pid_t pid = 0);
 
-// Panfrost GPU platform device (Mali kbase used /sys/class/misc/mali0/device).
+// Kernel Panfrost memory accounting is exposed on the GPU platform device.
+// The same byte counters are available globally and under kprcs/<tgid>/.
 constexpr char kSysfsDevicePath[] = "/sys/devices/platform/18500000.gpu";
 constexpr char kProcessDir[] = "kprcs";
 constexpr char kMappedDmaBufsDir[] = "dma_bufs";

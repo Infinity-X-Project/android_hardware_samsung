@@ -1,3 +1,5 @@
+// Keep the existing module name for product and service integration.
+// The Panfrost branch reads the kernel platform-device GPU counters.
 cc_binary {
     name: "android.hardware.memtrack-service.samsung-mali",
     relative_install_path: "hw",
