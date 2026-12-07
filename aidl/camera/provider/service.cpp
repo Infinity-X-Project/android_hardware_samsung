@@ -18,6 +18,7 @@
 #define LOG_TAG "android.hardware.camera.provider-service.samsung"
 
 #include "CameraProvider.h"
+#include "CameraProviderPlan.h"
 
 #include <android-base/logging.h>
 #include <android/binder_manager.h>
@@ -38,7 +39,8 @@ int main() {
     ABinderProcess_startThreadPool();
 
     std::shared_ptr<CameraProvider> defaultProvider = ndk::SharedRefBase::make<CameraProvider>();
-    const std::string serviceName = std::string(CameraProvider::descriptor) + "/internal/0";
+    const std::string serviceName = std::string(CameraProvider::descriptor) +
+            ::android::hardware::camera::provider::implementation::cameraProviderInstance();
 
     binder_exception_t ret =
             AServiceManager_addService(defaultProvider->asBinder().get(), serviceName.c_str());

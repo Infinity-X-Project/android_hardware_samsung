@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include "CameraIdRegistry.h"
+
 #include <SamsungCameraModule.h>
 #include <VendorTagDescriptor.h>
 #include <aidl/android/hardware/camera/device/ICameraDevice.h>
@@ -56,7 +58,7 @@ class CameraProvider : public BnCameraProvider, protected camera_module_callback
 
     sp<SamsungCameraModule> mModule;
 
-    int mNumberOfLegacyCameras;
+    CameraIdRegistry mInternalCameraIds;
     std::map<std::string, camera_device_status_t> mCameraStatusMap;  // camera id -> status
     SortedVector<std::string> mCameraIds;  // the "0"/"1" legacy camera Ids
     // (cameraId string, hidl device name) pairs
@@ -65,7 +67,7 @@ class CameraProvider : public BnCameraProvider, protected camera_module_callback
     // Must be queried before using any APIs.
     // APIs will only work when this returns true
     bool mInitFailed;
-    bool initCamera(int id);
+    bool initCamera(int id, bool systemOnly = false);
     bool initialize();
 
     std::vector<VendorTagSection> mVendorTagSections;

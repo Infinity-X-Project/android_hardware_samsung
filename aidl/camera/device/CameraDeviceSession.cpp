@@ -8,6 +8,9 @@
 #define ATRACE_TAG ATRACE_TAG_CAMERA
 
 #include "CameraDeviceSession.h"
+#include "SamsungPanoramaStream.h"
+#include <cstring>
+#include <cstddef>
 
 #include <SamsungCameraModule.h>
 #include <aidl/android/hardware/camera/device/ErrorMsg.h>
@@ -903,6 +906,34 @@ ndk::ScopedAStatus CameraDeviceSession::configureStreams(
         return fromStatus(Status::INTERNAL_ERROR);
     }
 
+#if defined(SAMSUNG_CAMERA_PANORAMA_STREAM_BRIDGE) && defined(__LP64__)
+    // Verified against beyond2lte's Exynos9820 API31 vendor module. The first
+    // reserved ops entry is HAL3_camera_device_set_parameters(device, string).
+    // Never call an optional ABI on an ordinary session or an ungated device.
+    bool panorama = false;
+    for (const auto& stream : in_requestedConfiguration.streams) {
+        if (int64_t(stream.useCase) == kSamsungPanoramaStreamUseCase) {
+            if (!isSamsungPanoramaStream(int64_t(stream.useCase), int(stream.streamType),
+                                        int(stream.format), stream.width, stream.height)) {
+                return fromStatus(Status::ILLEGAL_ARGUMENT);
+            }
+            panorama = true;
+        }
+    }
+    if (panorama || mSamsungPanoramaSession) {
+        using SetParameters = int (*)(const camera3_device_t*, const char*);
+        SetParameters setParameters = nullptr;
+        static_assert(sizeof(setParameters) == sizeof(mDevice->ops->reserved[0]));
+        std::memcpy(&setParameters, &mDevice->ops->reserved[0], sizeof(setParameters));
+        if (!setParameters || setParameters(mDevice, panorama ? "samsungcamera=true" :
+                                                               "samsungcamera=false") != 0) {
+            ALOGE("Samsung Panorama session parameter initialization failed");
+            return fromStatus(Status::INTERNAL_ERROR);
+        }
+        mSamsungPanoramaSession = panorama;
+    }
+#endif
+
     ATRACE_BEGIN("camera3->configure_streams");
     status_t ret = mDevice->ops->configure_streams(mDevice, &stream_list);
     ATRACE_END();
@@ -1000,6 +1031,18 @@ bool CameraDeviceSession::preProcessConfigurationLocked(
         // a more recent API call.
         mStreamMap[id].physical_camera_id = mPhysicalCameraIdMap[id].c_str();
 
+#if defined(SAMSUNG_CAMERA_PANORAMA_STREAM_BRIDGE) && defined(__LP64__)
+        // On the verified 64-bit-usage ABI, offset 0x38 is Samsung's stream
+        // option (the low word of reserved[0]). No global struct ABI change.
+        static_assert(offsetof(camera3_stream_t, reserved) == 0x38);
+        std::memset(&mStreamMap[id].reserved[0], 0, sizeof(mStreamMap[id].reserved[0]));
+        const auto& requested = requestedConfiguration.streams[i];
+        if (isSamsungPanoramaStream(int64_t(requested.useCase), int(requested.streamType),
+                                    int(requested.format), requested.width, requested.height)) {
+            const uint32_t option = kSamsungPanoramaStreamOption;
+            std::memcpy(&mStreamMap[id].reserved[0], &option, sizeof(option));
+        }
+#endif
         (*streams)[i] = &mStreamMap[id];
     }
 

@@ -7,6 +7,7 @@
 #define LOG_TAG "CamPrvdr"
 
 #include "CameraProvider.h"
+#include "CameraProviderPlan.h"
 
 #include <CameraDevice.h>
 #include <convert.h>
@@ -158,11 +159,11 @@ CameraProvider::CameraProvider()
 
 CameraProvider::~CameraProvider() {}
 
-bool CameraProvider::initCamera(int id) {
+bool CameraProvider::initCamera(int id, bool systemOnly) {
     struct camera_info info;
     auto rc = mModule->getCameraInfo(id, &info);
     if (rc != NO_ERROR) {
-        ALOGE("%s: Camera info query failed!", __func__);
+        ALOGE("%s: Camera %d info query failed: %d", __func__, id, rc);
         return true;
     }
 
@@ -171,9 +172,16 @@ bool CameraProvider::initCamera(int id) {
         return true;
     }
 
+    if (systemOnly && (info.device_version < CAMERA_DEVICE_API_VERSION_3_2 ||
+                       info.static_camera_characteristics == nullptr)) {
+        ALOGW("%s: Stock camera %d has no usable HAL3 characteristics", __func__, id);
+        return true;
+    }
+
     char cameraId[kMaxCameraIdLen];
     snprintf(cameraId, sizeof(cameraId), "%d", id);
     std::string cameraIdStr(cameraId);
+    mInternalCameraIds.add(id, systemOnly);
     mCameraStatusMap[cameraIdStr] = CAMERA_DEVICE_STATUS_PRESENT;
 
     addDeviceNames(id);
@@ -215,24 +223,28 @@ bool CameraProvider::initialize() {
         return true;
     }
 
-    mNumberOfLegacyCameras = mModule->getNumberOfCameras();
-    for (int i = 0; i < mNumberOfLegacyCameras; i++) {
-        if (initCamera(i)) {
-            mModule.clear();
-            return true;
-        }
-    }
-    std::vector<int> extraIDs = {
+    const int numberOfLegacyCameras = mModule->getNumberOfCameras();
+    const std::vector<int> extraIDs = {
 #ifdef EXTRA_IDS
             EXTRA_IDS
 #endif
     };
-    for (int i : extraIDs) {
-        if (initCamera(i)) {
-            mModule.clear();
-            return true;
-        } else {
-            mNumberOfLegacyCameras++;
+    const std::vector<int> stockIDs = {
+#ifdef STOCK_IDS
+            STOCK_IDS
+#endif
+    };
+    // Keep vendor logical cameras in a separate provider. Android's API1 lens
+    // grouping operates per provider, before filtering SYSTEM_CAMERA entries.
+    // Mixing them with public lenses can otherwise hide a public auxiliary ID.
+    for (const auto& camera : makeProviderCameraIds(numberOfLegacyCameras, extraIDs,
+                                                   stockIDs, kStockModeProviderOnly)) {
+        if (initCamera(camera.id, camera.systemOnly)) {
+            if (camera.required) {
+                mModule.clear();
+                return true;
+            }
+            ALOGW("Ignoring unsupported optional camera ID %d", camera.id);
         }
     }
 
@@ -355,7 +367,8 @@ ndk::ScopedAStatus CameraProvider::setCallback(
     for (auto const& statusPair : mCameraStatusMap) {
         int id = std::stoi(statusPair.first);
         auto status = static_cast<CameraDeviceStatus>(statusPair.second);
-        if (id >= mNumberOfLegacyCameras && status != CameraDeviceStatus::NOT_PRESENT) {
+        if (!mInternalCameraIds.contains(statusPair.first) &&
+            status != CameraDeviceStatus::NOT_PRESENT) {
             addDeviceNames(id, status, true);
         }
     }
@@ -378,7 +391,7 @@ ndk::ScopedAStatus CameraProvider::getCameraIdList(std::vector<std::string>* _ai
     }
 
     for (auto const& deviceNamePair : mCameraDeviceNames) {
-        if (std::stoi(deviceNamePair.first) >= mNumberOfLegacyCameras) {
+        if (!mInternalCameraIds.contains(deviceNamePair.first)) {
             // External camera devices must be reported through the device status change callback,
             // not in this list.
             continue;
@@ -420,7 +433,8 @@ ndk::ScopedAStatus CameraProvider::getCameraDeviceInterface(
 
     ALOGV("Constructing camera device");
     std::shared_ptr<CameraDevice> deviceImpl =
-            ndk::SharedRefBase::make<CameraDevice>(mModule, cameraId, mCameraDeviceNames);
+            ndk::SharedRefBase::make<CameraDevice>(mModule, cameraId, mCameraDeviceNames,
+                                                 mInternalCameraIds.isSystemOnly(cameraId));
     if (deviceImpl == nullptr || deviceImpl->isInitFailed()) {
         ALOGE("%s: camera device %s init failed!", __FUNCTION__, cameraId.c_str());
         *_aidl_return = nullptr;

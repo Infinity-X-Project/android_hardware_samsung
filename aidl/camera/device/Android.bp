@@ -12,6 +12,7 @@ cc_library_shared {
     ],
     vendor: true,
     srcs: [
+        "CameraCharacteristics.cpp",
         "CameraDevice.cpp",
         "CameraDeviceSession.cpp",
         "convert.cpp",
@@ -37,4 +38,28 @@ cc_library_shared {
         "libhardware_headers.camera3_samsung",
     ],
     export_include_dirs: ["."],
+}
+
+cc_test {
+    name: "samsung_camera_characteristics_test",
+    vendor: true,
+    defaults: ["samsung_camera3_defaults"],
+    srcs: [
+        "CameraCharacteristics.cpp",
+        "CameraCharacteristicsTest.cpp",
+    ],
+    static_libs: ["android.hardware.camera.common-helper.samsung"],
+    shared_libs: [
+        "libcamera_metadata",
+        "liblog",
+        "libui",
+        "libutils",
+    ],
+    header_libs: ["libhardware_headers.camera3_samsung"],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+    test_suites: ["device-tests"],
 }

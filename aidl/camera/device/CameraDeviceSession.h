@@ -96,6 +96,7 @@ class CameraDeviceSession : public BnCameraDeviceSession, protected camera3_call
                                            const std::vector<int32_t>& in_streamIds) override;
 
   protected:
+    bool mSamsungPanoramaSession = false;
     // Helper methods
     Status constructDefaultRequestSettingsRaw(int type, CameraMetadata* outMetadata);
 

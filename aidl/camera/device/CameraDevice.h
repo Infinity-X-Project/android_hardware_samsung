@@ -36,7 +36,8 @@ class CameraDevice : public BnCameraDevice {
     // to keep track of all CameraDevice objects in order to notify CameraDevice when the underlying
     // camera is detached.
     CameraDevice(sp<SamsungCameraModule> module, const std::string& cameraId,
-                 const SortedVector<std::pair<std::string, std::string>>& cameraDeviceNames);
+                 const SortedVector<std::pair<std::string, std::string>>& cameraDeviceNames,
+                 bool systemOnly = false);
     virtual ~CameraDevice();
 
     ndk::ScopedAStatus getCameraCharacteristics(CameraMetadata* _aidl_return) override;
@@ -72,6 +73,7 @@ class CameraDevice : public BnCameraDevice {
 
     const sp<SamsungCameraModule> mModule;
     const std::string mCameraId;
+    const bool mSystemOnly;
     // const after ctor
     int mCameraIdInt;
     int mDeviceVersion;
