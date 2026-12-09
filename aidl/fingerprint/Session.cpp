@@ -32,6 +32,7 @@ namespace fingerprint {
 namespace {
 
 constexpr int kMaskBrightnessTimeoutMs = 100;
+constexpr auto kCalibrationTimeout = 5s;
 
 bool isMaskBrightnessOn(int fd) {
     char buf[16] = {};
@@ -110,8 +111,13 @@ ndk::ScopedAStatus Session::enroll(const HardwareAuthToken& hat,
                                    std::shared_ptr<ICancellationSignal>* out) {
     LOG(INFO) << "enroll";
 
-    if (FingerprintHalProperties::force_calibrate().value_or(false)) {
-        mCaptureReady = false;
+    const bool forceCalibrate = FingerprintHalProperties::force_calibrate().value_or(false);
+    {
+        std::lock_guard<std::mutex> lock(mCalibrationMutex);
+        mCalibrationState = forceCalibrate ? CalibrationState::WAITING : CalibrationState::IDLE;
+    }
+    *out = SharedRefBase::make<CancellationSignal>(this);
+    if (forceCalibrate) {
         mHal.request(SEM_REQUEST_FORCE_CBGE, 1);
     }
 
@@ -121,22 +127,38 @@ ndk::ScopedAStatus Session::enroll(const HardwareAuthToken& hat,
     int32_t error = mHal.ss_fingerprint_enroll(&authToken, mUserId, 0 /* timeoutSec */);
     if (error) {
         LOG(ERROR) << "ss_fingerprint_enroll failed: " << error;
+        {
+            std::lock_guard<std::mutex> lock(mCalibrationMutex);
+            mCalibrationState = CalibrationState::FAILED;
+        }
         mCb->onError(Error::UNABLE_TO_PROCESS, error);
+        return ndk::ScopedAStatus::ok();
     }
 
-    if (FingerprintHalProperties::force_calibrate().value_or(false)) {
-        while (!mCaptureReady) {
-            std::this_thread::sleep_for(100ms);
+    if (forceCalibrate) {
+        std::unique_lock<std::mutex> lock(mCalibrationMutex);
+        if (!mCalibrationCondition.wait_for(lock, kCalibrationTimeout, [this] {
+                return mCalibrationState != CalibrationState::WAITING;
+            })) {
+            mCalibrationState = CalibrationState::TIMED_OUT;
+            lock.unlock();
+            LOG(ERROR) << "Timed out waiting for fingerprint calibration";
+            // Cancel outside the lock: the vendor can synchronously call notify().
+            mHal.ss_fingerprint_cancel();
+            mCb->onError(Error::TIMEOUT, 0 /* vendorCode */);
         }
     }
 
-    *out = SharedRefBase::make<CancellationSignal>(this);
     return ndk::ScopedAStatus::ok();
 }
 
 ndk::ScopedAStatus Session::authenticate(int64_t operationId,
                                          std::shared_ptr<ICancellationSignal>* out) {
     LOG(INFO) << "authenticate";
+    {
+        std::lock_guard<std::mutex> lock(mCalibrationMutex);
+        mCalibrationState = CalibrationState::IDLE;
+    }
 
     int32_t error = mHal.ss_fingerprint_authenticate(operationId, mUserId);
     if (error) {
@@ -444,6 +466,15 @@ void Session::lockoutTimerExpired() {
 void Session::notify(const fingerprint_msg_t* msg) {
     switch (msg->type) {
         case FINGERPRINT_ERROR: {
+            {
+                std::lock_guard<std::mutex> lock(mCalibrationMutex);
+                // A calibration timeout already supplies the terminal error.
+                if (mCalibrationState == CalibrationState::TIMED_OUT) return;
+                if (mCalibrationState == CalibrationState::WAITING) {
+                    mCalibrationState = CalibrationState::FAILED;
+                    mCalibrationCondition.notify_all();
+                }
+            }
             int32_t vendorCode = 0;
             Error result = VendorErrorFilter(msg->data.error, &vendorCode);
             LOG(DEBUG) << "onError(" << static_cast<int>(result) << ")";
@@ -511,7 +542,11 @@ void Session::notify(const fingerprint_msg_t* msg) {
 }
 
 void Session::onCaptureReady() {
-    mCaptureReady = true;
+    std::lock_guard<std::mutex> lock(mCalibrationMutex);
+    if (mCalibrationState == CalibrationState::WAITING) {
+        mCalibrationState = CalibrationState::READY;
+        mCalibrationCondition.notify_all();
+    }
 }
 
 }  // namespace fingerprint

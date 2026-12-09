@@ -11,6 +11,9 @@
 
 #include <hardware/fingerprint.h>
 
+#include <condition_variable>
+#include <mutex>
+
 #include "LegacyHAL.h"
 #include "LockoutTracker.h"
 
@@ -74,7 +77,10 @@ class Session : public BnSession {
     LegacyHAL mHal;
     LockoutTracker mLockoutTracker;
     bool mClosed = false;
-    bool mCaptureReady = false;
+    enum class CalibrationState { IDLE, WAITING, READY, FAILED, TIMED_OUT };
+    std::mutex mCalibrationMutex;
+    std::condition_variable mCalibrationCondition;
+    CalibrationState mCalibrationState = CalibrationState::IDLE;
 
     Error VendorErrorFilter(int32_t error, int32_t* vendorCode);
     AcquiredInfo VendorAcquiredFilter(int32_t info, int32_t* vendorCode);
