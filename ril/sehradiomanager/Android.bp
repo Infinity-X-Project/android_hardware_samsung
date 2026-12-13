@@ -25,7 +25,13 @@ cc_binary {
         "vendor.samsung.hardware.radio@2.0",
         "vendor.samsung.hardware.radio@2.1",
         "vendor.samsung.hardware.radio@2.2",
-        "vendor.samsung.hardware.radio.network-V1-ndk",
+    ],
+    // The vendor partition ships Samsung's own prebuilt of the radio.network
+    // library for the RIL (libril_sem). Link this copy of the interface in
+    // statically, under a different module name so the prebuilt does not
+    // replace it.
+    static_libs: [
+        "sehradiomanager_radio_network-V1-ndk",
     ],
     cflags: ["-Wno-unused-parameter"],
 }
