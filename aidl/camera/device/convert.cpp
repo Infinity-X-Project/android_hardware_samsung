@@ -93,13 +93,77 @@ void convertToAidl(const camera3_stream_configuration_t& src, std::vector<HalStr
     }
 }
 
+bool isDynamicRangeProfileAdvertised(const camera_metadata_t* metadata, int64_t profile) {
+    // Zero is the default value for clients that did not populate this field.
+    if (profile == 0 || profile == ANDROID_REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES_MAP_STANDARD) {
+        return true;
+    }
+    if (metadata == nullptr) {
+        return false;
+    }
+    camera_metadata_ro_entry_t caps{};
+    if (find_camera_metadata_ro_entry(metadata, ANDROID_REQUEST_AVAILABLE_CAPABILITIES,
+                                      &caps) != 0 || caps.type != TYPE_BYTE) {
+        return false;
+    }
+    bool tenBit = false;
+    for (size_t i = 0; i < caps.count; ++i) {
+        if (caps.data.u8[i] == ANDROID_REQUEST_AVAILABLE_CAPABILITIES_DYNAMIC_RANGE_TEN_BIT) {
+            tenBit = true;
+            break;
+        }
+    }
+    if (!tenBit) {
+        return false;
+    }
+    camera_metadata_ro_entry_t profiles{};
+    if (find_camera_metadata_ro_entry(metadata, ANDROID_REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES_MAP,
+                                      &profiles) != 0 || profiles.type != TYPE_INT64 ||
+        profiles.count % 3 != 0) {
+        return false;
+    }
+    for (size_t i = 0; i < profiles.count; i += 3) {
+        if (profiles.data.i64[i] == profile) {
+            return true;
+        }
+    }
+    return false;
+}
+
+android_dataspace_t legacyStreamDataspace(const Stream& src) {
+    const auto original = static_cast<android_dataspace_t>(src.dataSpace);
+    if (!src.physicalCameraId.empty() || src.streamType != decltype(src.streamType)::OUTPUT ||
+        (src.format != PixelFormat::IMPLEMENTATION_DEFINED &&
+         src.format != PixelFormat::YCBCR_P010)) {
+        return original;
+    }
+    int transfer;
+    switch (static_cast<int64_t>(src.dynamicRangeProfile)) {
+        case ANDROID_REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES_MAP_HLG10:
+            transfer = HAL_DATASPACE_TRANSFER_HLG;
+            break;
+        case ANDROID_REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES_MAP_HDR10:
+            transfer = HAL_DATASPACE_TRANSFER_ST2084;
+            break;
+        default:
+            // Do not conflate HDR10+ or Dolby Vision with static HDR10.
+            return original;
+    }
+    if ((original & HAL_DATASPACE_STANDARD_MASK) == HAL_DATASPACE_STANDARD_BT2020 &&
+        (original & HAL_DATASPACE_TRANSFER_MASK) == transfer) {
+        return original;
+    }
+    return static_cast<android_dataspace_t>(HAL_DATASPACE_STANDARD_BT2020 | transfer |
+                                            HAL_DATASPACE_RANGE_LIMITED);
+}
+
 void convertFromAidl(const Stream& src, Camera3Stream* dst) {
     dst->mId = src.id;
     dst->stream_type = (int)src.streamType;
     dst->width = src.width;
     dst->height = src.height;
     dst->format = (int)src.format;
-    dst->data_space = (android_dataspace_t)src.dataSpace;
+    dst->data_space = legacyStreamDataspace(src);
     dst->rotation = (int)src.rotation;
     dst->usage = (uint32_t)src.usage;
     // Fields to be filled by HAL (max_buffers, priv) are initialized to 0

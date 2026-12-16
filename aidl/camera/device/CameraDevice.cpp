@@ -221,6 +221,23 @@ ndk::ScopedAStatus CameraDevice::isStreamCombinationSupported(const StreamConfig
               __FUNCTION__);
         status = Status::INTERNAL_ERROR;
     } else {
+        // Match configureStreams for profiles on the logical camera.
+        for (const auto& stream : in_streams.streams) {
+            if (!stream.physicalCameraId.empty() ||
+                static_cast<int64_t>(stream.dynamicRangeProfile) == 0 ||
+                static_cast<int64_t>(stream.dynamicRangeProfile) ==
+                        ANDROID_REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES_MAP_STANDARD) {
+                continue;
+            }
+            struct camera_info info{};
+            if (mModule->getCameraInfo(mCameraIdInt, &info) != OK) {
+                return fromStatus(Status::INTERNAL_ERROR);
+            }
+            if (!isDynamicRangeProfileAdvertised(info.static_camera_characteristics,
+                                                static_cast<int64_t>(stream.dynamicRangeProfile))) {
+                return fromStatus(Status::OK);
+            }
+        }
         camera_stream_combination_t streamComb{};
         streamComb.operation_mode = static_cast<uint32_t>(in_streams.operationMode);
         streamComb.num_streams = in_streams.streams.size();
@@ -232,7 +249,7 @@ ndk::ScopedAStatus CameraDevice::isStreamCombinationSupported(const StreamConfig
             streamBuffer[i].width = it.width;
             streamBuffer[i].height = it.height;
             streamBuffer[i].format = static_cast<int>(it.format);
-            streamBuffer[i].data_space = static_cast<android_dataspace_t>(it.dataSpace);
+            streamBuffer[i].data_space = legacyStreamDataspace(it);
             streamBuffer[i].usage = static_cast<uint32_t>(it.usage);
             streamBuffer[i].physical_camera_id = it.physicalCameraId.c_str();
             streamBuffer[i++].rotation = static_cast<int>(it.rotation);

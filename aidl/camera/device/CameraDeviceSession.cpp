@@ -888,6 +888,23 @@ ndk::ScopedAStatus CameraDeviceSession::configureStreams(
         return fromStatus(status);
     }
 
+    // Reject unadvertised logical-camera profiles before modifying stream state.
+    // Physical-camera profile validation belongs to its own characteristics.
+    const camera_metadata_t* characteristics = mDeviceInfo.getAndLock();
+    bool profilesSupported = true;
+    for (const auto& stream : in_requestedConfiguration.streams) {
+        if (stream.physicalCameraId.empty() &&
+            !isDynamicRangeProfileAdvertised(characteristics,
+                                             static_cast<int64_t>(stream.dynamicRangeProfile))) {
+            profilesSupported = false;
+            break;
+        }
+    }
+    mDeviceInfo.unlock(characteristics);
+    if (!profilesSupported) {
+        return fromStatus(Status::ILLEGAL_ARGUMENT);
+    }
+
     const camera_metadata_t* paramBuffer = nullptr;
     if (0 < in_requestedConfiguration.sessionParams.metadata.size()) {
         convertFromAidl(in_requestedConfiguration.sessionParams, &paramBuffer);
@@ -990,8 +1007,7 @@ bool CameraDeviceSession::preProcessConfigurationLocked(
                 return false;
             }
             mStreamMap[id].format = (int)requestedConfiguration.streams[i].format;
-            mStreamMap[id].data_space =
-                    (android_dataspace_t)requestedConfiguration.streams[i].dataSpace;
+            mStreamMap[id].data_space = legacyStreamDataspace(requestedConfiguration.streams[i]);
             mStreamMap[id].rotation = (int)requestedConfiguration.streams[i].rotation;
             mStreamMap[id].usage = (uint32_t)requestedConfiguration.streams[i].usage;
         }
