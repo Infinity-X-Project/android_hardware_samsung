@@ -130,11 +130,15 @@ bool isDynamicRangeProfileAdvertised(const camera_metadata_t* metadata, int64_t 
     return false;
 }
 
+bool usesLegacyDynamicRangeProfile(const Stream& src) {
+    return src.physicalCameraId.empty() && src.streamType == decltype(src.streamType)::OUTPUT &&
+           (src.format == PixelFormat::IMPLEMENTATION_DEFINED ||
+            src.format == PixelFormat::YCBCR_P010);
+}
+
 android_dataspace_t legacyStreamDataspace(const Stream& src) {
     const auto original = static_cast<android_dataspace_t>(src.dataSpace);
-    if (!src.physicalCameraId.empty() || src.streamType != decltype(src.streamType)::OUTPUT ||
-        (src.format != PixelFormat::IMPLEMENTATION_DEFINED &&
-         src.format != PixelFormat::YCBCR_P010)) {
+    if (!usesLegacyDynamicRangeProfile(src)) {
         return original;
     }
     int transfer;

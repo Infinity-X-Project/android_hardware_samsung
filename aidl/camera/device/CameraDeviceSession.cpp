@@ -893,7 +893,7 @@ ndk::ScopedAStatus CameraDeviceSession::configureStreams(
     const camera_metadata_t* characteristics = mDeviceInfo.getAndLock();
     bool profilesSupported = true;
     for (const auto& stream : in_requestedConfiguration.streams) {
-        if (stream.physicalCameraId.empty() &&
+        if (usesLegacyDynamicRangeProfile(stream) &&
             !isDynamicRangeProfileAdvertised(characteristics,
                                              static_cast<int64_t>(stream.dynamicRangeProfile))) {
             profilesSupported = false;

@@ -223,7 +223,7 @@ ndk::ScopedAStatus CameraDevice::isStreamCombinationSupported(const StreamConfig
     } else {
         // Match configureStreams for profiles on the logical camera.
         for (const auto& stream : in_streams.streams) {
-            if (!stream.physicalCameraId.empty() ||
+            if (!usesLegacyDynamicRangeProfile(stream) ||
                 static_cast<int64_t>(stream.dynamicRangeProfile) == 0 ||
                 static_cast<int64_t>(stream.dynamicRangeProfile) ==
                         ANDROID_REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES_MAP_STANDARD) {

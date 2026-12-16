@@ -56,6 +56,7 @@ void convertToAidl(const camera3_stream_configuration_t& src, std::vector<HalStr
 
 // HLG10 and HDR10 are representable by distinct legacy dataspaces.
 // This conveys the requested transfer, not proof that the HAL can generate it.
+bool usesLegacyDynamicRangeProfile(const Stream& src);
 android_dataspace_t legacyStreamDataspace(const Stream& src);
 bool isDynamicRangeProfileAdvertised(const camera_metadata_t* metadata, int64_t profile);
 
